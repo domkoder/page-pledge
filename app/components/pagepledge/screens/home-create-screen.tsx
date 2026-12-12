@@ -52,6 +52,7 @@ function formatCountdown(targetUnix: number, nowUnix: number): string {
 
 export function HomeCreateAndCohortsScreen() {
   const {
+    chainMode,
     cohorts,
     now,
     activePersona,
@@ -64,16 +65,32 @@ export function HomeCreateAndCohortsScreen() {
   } = usePagePledgeStore();
 
   const [prompt, setPrompt] = useState(EXAMPLE_INTENT_CHIPS[0].prompt);
-  const [demoFastMode, setDemoFastMode] = useState(false);
+  const [fastModeOverride, setFastModeOverride] = useState<boolean | null>(
+    null
+  );
+  const demoFastMode = fastModeOverride ?? chainMode === "devnet";
   const [useCustomMaterial, setUseCustomMaterial] = useState(false);
   const [customMaterialText, setCustomMaterialText] = useState("");
   const [loadingParse, setLoadingParse] = useState(false);
   const [parseResult, setParseResult] = useState<IntentParseResult | null>(
     () => {
-      const initial = parseIntentHeuristically(EXAMPLE_INTENT_CHIPS[0].prompt);
+      const initial = parseIntentHeuristically(
+        EXAMPLE_INTENT_CHIPS[0].prompt,
+        undefined,
+        chainMode === "devnet"
+      );
       return initial;
     }
   );
+
+  const activeTerms =
+    parseResult?.ok && parseResult.intent
+      ? buildTermsPreview(
+          parseResult.intent,
+          demoFastMode,
+          useCustomMaterial ? customMaterialText : undefined
+        )
+      : parseResult?.terms;
 
   const handleParsePrompt = async (
     customPrompt?: string,
@@ -124,7 +141,7 @@ export function HomeCreateAndCohortsScreen() {
   };
 
   const handleToggleFastMode = (checked: boolean) => {
-    setDemoFastMode(checked);
+    setFastModeOverride(checked);
     const materialText = useCustomMaterial ? customMaterialText : undefined;
     if (parseResult?.ok && parseResult.intent) {
       setParseResult({
@@ -168,7 +185,7 @@ export function HomeCreateAndCohortsScreen() {
       const cohort = await createCohort({
         ...parseResult.intent,
         demoFastMode,
-        contentHash: parseResult.terms?.contentHash,
+        contentHash: activeTerms?.contentHash,
         customMaterialText: trimmedCustom || undefined,
       });
       if (autoPopulateThreePersonas) {
@@ -349,7 +366,7 @@ export function HomeCreateAndCohortsScreen() {
         )}
 
         {/* Human-Readable Validated Terms Card */}
-        {parseResult?.ok && parseResult.terms && (
+        {parseResult?.ok && activeTerms && (
           <div className="mt-5 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
               <div>
@@ -357,12 +374,12 @@ export function HomeCreateAndCohortsScreen() {
                   Human-Readable Cohort Terms Card
                 </span>
                 <h3 className="text-base font-bold">
-                  {parseResult.terms.intent.title}
+                  {activeTerms.intent.title}
                 </h3>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {parseResult.terms.validationBadges.map((b) => (
+                {activeTerms.validationBadges.map((b) => (
                   <span
                     key={b.label}
                     className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300"
@@ -380,10 +397,10 @@ export function HomeCreateAndCohortsScreen() {
                   Stake per Participant (S_i)
                 </div>
                 <div className="mt-1 font-mono text-base font-bold text-emerald-600 dark:text-emerald-400">
-                  {parseResult.terms.stakeFormatted}
+                  {activeTerms.stakeFormatted}
                 </div>
                 <div className="mt-0.5 text-[11px] text-neutral-400">
-                  Max {parseResult.terms.intent.maxParticipants} participants
+                  Max {activeTerms.intent.maxParticipants} participants
                 </div>
               </div>
 
@@ -392,11 +409,11 @@ export function HomeCreateAndCohortsScreen() {
                   Milestones & Forfeit per Miss
                 </div>
                 <div className="mt-1 font-mono text-sm font-bold">
-                  {parseResult.terms.forfeitPerMissFraction}
+                  {activeTerms.forfeitPerMissFraction}
                 </div>
                 <div className="mt-0.5 text-[11px] text-neutral-400">
-                  {parseResult.terms.intent.milestoneCount} milestones over{" "}
-                  {parseResult.terms.intent.durationDays} days
+                  {activeTerms.intent.milestoneCount} milestones over{" "}
+                  {activeTerms.intent.durationDays} days
                 </div>
               </div>
 
@@ -405,7 +422,7 @@ export function HomeCreateAndCohortsScreen() {
                   Protocol Fee &amp; Settle Bounty
                 </div>
                 <div className="mt-1 font-mono text-sm font-bold">
-                  {parseResult.terms.protocolFeeFormatted}
+                  {activeTerms.protocolFeeFormatted}
                 </div>
                 <div className="mt-0.5 text-[11px] text-neutral-400">
                   Caller settle bounty: min(1% forfeit, 0.01 SOL)
@@ -417,13 +434,13 @@ export function HomeCreateAndCohortsScreen() {
                   Grace Window &amp; Material Hash
                 </div>
                 <div className="mt-1 font-mono text-xs font-bold">
-                  {parseResult.terms.gracePeriodFormatted}
+                  {activeTerms.gracePeriodFormatted}
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[10px] text-neutral-400">
-                  contentHash: {parseResult.terms.contentHash.slice(0, 16)}...
+                  contentHash: {activeTerms.contentHash.slice(0, 16)}...
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[10px] text-neutral-400">
-                  Oracle: {parseResult.terms.oraclePubkeyHex.slice(0, 16)}...
+                  Oracle: {activeTerms.oraclePubkeyHex.slice(0, 16)}...
                 </div>
               </div>
             </div>
@@ -433,7 +450,7 @@ export function HomeCreateAndCohortsScreen() {
                 <span className="font-semibold text-neutral-500">
                   Deadlines:
                 </span>
-                {parseResult.terms.deadlinesPreview.map((d) => (
+                {activeTerms.deadlinesPreview.map((d) => (
                   <span
                     key={d}
                     className="rounded bg-neutral-200/70 px-2 py-0.5 font-mono text-[11px] dark:bg-neutral-800"
@@ -452,14 +469,16 @@ export function HomeCreateAndCohortsScreen() {
                   <PlusCircle className="h-4 w-4" />
                   Confirm & Create (Open)
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleConfirmCreate(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  Confirm + Auto-Join 3 Personas & Start
-                </button>
+                {chainMode === "mock" && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmCreate(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    Confirm + Auto-Join 3 Personas & Start
+                  </button>
+                )}
               </div>
             </div>
           </div>

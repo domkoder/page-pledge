@@ -8,22 +8,24 @@ export * from "./mock-chain";
 export * from "./solana-chain";
 export * from "./scenarios";
 
+export type ChainMode = "mock" | "devnet";
+
+export function getDefaultChainMode(): ChainMode {
+  return typeof process !== "undefined" &&
+    process.env?.NEXT_PUBLIC_CHAIN === "devnet"
+    ? "devnet"
+    : "mock";
+}
+
 let singletonChain: ChainClient | null = null;
 
 /**
- * Factory that selects `MockChain` (default) or `SolanaChain` stub via `NEXT_PUBLIC_CHAIN=mock|devnet`.
+ * Factory that selects `MockChain` (default) or `SolanaChain` via `NEXT_PUBLIC_CHAIN=mock|devnet`.
  */
 export function getChainClient(options?: MockChainOptions): ChainClient {
   if (singletonChain) return singletonChain;
-
-  const mode =
-    typeof process !== "undefined" &&
-    process.env?.NEXT_PUBLIC_CHAIN === "devnet"
-      ? "devnet"
-      : "mock";
-
   singletonChain =
-    mode === "devnet"
+    getDefaultChainMode() === "devnet"
       ? new SolanaChain()
       : new MockChain({ seedDemoCohort: true, ...options });
   return singletonChain;

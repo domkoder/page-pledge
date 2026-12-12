@@ -6,16 +6,20 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Terminal,
   X,
 } from "lucide-react";
-import { SimulatedTransactionLog } from "@/lib/chain";
+import { getExplorerUrl } from "@/app/lib/explorer";
+import { ChainMode, SimulatedTransactionLog } from "@/lib/chain";
 
 export function SimulatedTxBanner({
   tx,
+  mode = "mock",
   onDismiss,
 }: {
   tx: SimulatedTransactionLog | null;
+  mode?: ChainMode;
   onDismiss?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -23,6 +27,11 @@ export function SimulatedTxBanner({
   if (!tx) return null;
 
   const isSuccess = tx.status === "SUCCESS";
+  const isDevnetTx =
+    mode === "devnet" &&
+    !tx.signature.startsWith("sim_") &&
+    !tx.signature.startsWith("err_") &&
+    !tx.signature.startsWith("airdrop_");
 
   return (
     <div
@@ -53,9 +62,21 @@ export function SimulatedTxBanner({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="hidden font-mono text-[11px] opacity-75 sm:inline">
-            sig: {tx.signature.slice(0, 14)}...
-          </span>
+          {isDevnetTx ? (
+            <a
+              href={getExplorerUrl(`/tx/${tx.signature}`, "devnet")}
+              target="_blank"
+              rel="noreferrer"
+              className="hidden items-center gap-1 font-mono text-[11px] underline opacity-85 hover:opacity-100 sm:inline-flex"
+            >
+              sig: {tx.signature.slice(0, 14)}...
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : (
+            <span className="hidden font-mono text-[11px] opacity-75 sm:inline">
+              sig: {tx.signature.slice(0, 14)}...
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}

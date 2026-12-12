@@ -11,14 +11,18 @@ import {
   Terminal,
   XCircle,
 } from "lucide-react";
+import { ellipsify } from "@/app/lib/explorer";
 import { usePagePledgeStore } from "@/lib/store/use-pagepledge-store";
 
 export function KeeperAndSecurityScreen() {
   const {
+    chainMode,
+    connectedWalletAddress,
     keeperBotEnabled,
     keeperLogs,
     securityDemoRows,
     securityDemoCohortId,
+    setChainMode,
     setKeeperBotEnabled,
     runKeeperSweepOnce,
     runSecurityDemo,
@@ -62,6 +66,15 @@ export function KeeperAndSecurityScreen() {
               </h2>
               <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:text-amber-300">
                 NO SPECIAL PRIVILEGES
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                  chainMode === "devnet"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                }`}
+              >
+                {chainMode === "devnet" ? "DEVNET LIVE" : "MOCK SANDBOX"}
               </span>
             </div>
             <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
@@ -108,7 +121,13 @@ export function KeeperAndSecurityScreen() {
               <Terminal className="h-3.5 w-3.5 text-emerald-400" />
               Keeper Decision Log (Latest {keeperLogs.length} entries)
             </span>
-            <span>Caller: keeper (Public Path)</span>
+            <span>
+              {chainMode === "devnet"
+                ? connectedWalletAddress
+                  ? `Caller: ${ellipsify(connectedWalletAddress)} (Devnet Wallet)`
+                  : "Caller: Connect Devnet Wallet to sweep"
+                : "Caller: keeper (Public Path)"}
+            </span>
           </div>
 
           {keeperLogs.length === 0 ? (
@@ -166,17 +185,32 @@ export function KeeperAndSecurityScreen() {
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={runningSec}
-            onClick={handleRunSecurity}
-            className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            {runningSec
-              ? "Executing 9 Exploits..."
-              : "Run Security Demo Against Live Cohort"}
-          </button>
+          {chainMode === "devnet" ? (
+            <button
+              type="button"
+              onClick={async () => {
+                await setChainMode("mock");
+                await handleRunSecurity();
+              }}
+              disabled={runningSec}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Switch to Mock Sandbox &amp; Run 9 Exploits
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={runningSec}
+              onClick={handleRunSecurity}
+              className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {runningSec
+                ? "Executing 9 Exploits..."
+                : "Run Security Demo Against Live Cohort"}
+            </button>
+          )}
         </div>
 
         {securityDemoRows.length === 0 ? (
