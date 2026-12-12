@@ -79,7 +79,7 @@ Reference for questions judges might ask during review:
 | Component               | Metric                            | Implementation File                                                    | Verification Command               |
 | :---------------------- | :-------------------------------- | :--------------------------------------------------------------------- | :--------------------------------- |
 | **Rust Anchor Program** | 1,110 LOC, 8 instructions         | [`anchor/programs/vault/src/lib.rs`](anchor/programs/vault/src/lib.rs) | `npm run anchor-test` (12/12 pass) |
-| **Solvency Invariant**  | 250 randomized property runs      | [`lib/economics.ts`](lib/economics.ts)                                 | `npm test` (19/19 pass)            |
+| **Solvency Invariant**  | 250 randomized property runs      | [`lib/economics.ts`](lib/economics.ts)                                 | `npm test` (40/40 pass)            |
 | **AI Intent & Oracle**  | Prompt-injection & offline rubric | [`lib/oracle/grader.ts`](lib/oracle/grader.ts)                         | `npm test`                         |
 | **Full Build & Lint**   | Next.js 16 App Router             | Entire repo                                                            | `npm run ci` (Passes)              |
 
@@ -88,7 +88,7 @@ Reference for questions judges might ask during review:
 ## 5. Judge FAQ & Positioning Guide
 
 - **Q: Is this deployed to live Devnet?**  
-  _Answer:_ Yes! The Anchor contract is live and deployed on Solana Devnet at [`Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t`](https://explorer.solana.com/address/Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t?cluster=devnet) with on-chain IDL metadata initialized. The live interactive UI defaults to the in-browser `MockChain` VM so judges can immediately test time-travel across milestone deadlines, run keeper sweeps, and trigger 9 exploit vectors without needing Devnet airdrops, wallets, or transaction confirmations, while also supporting direct Devnet switching via `NEXT_PUBLIC_CHAIN=devnet`.
+  _Answer:_ Yes! The Anchor contract is live and deployed on Solana Devnet at [`F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB`](https://explorer.solana.com/address/F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB?cluster=devnet) with on-chain IDL metadata initialized. The live interactive UI defaults to the in-browser `MockChain` VM so judges can immediately test time-travel across milestone deadlines, run keeper sweeps, and trigger 9 exploit vectors without needing Devnet airdrops, wallets, or transaction confirmations, while also providing an explicit **Mock Sandbox / Devnet Live** toggle in the Workbench header (and `NEXT_PUBLIC_CHAIN=devnet` default support).
 
 - **Q: Can the AI steal or slash user money?**  
   _Answer:_ No. The AI oracle is strictly constrained to signing `PAGEPLEDGE_ATT_V1` completion attestations. Forfeitures and payouts are calculated purely by deterministic Solana smart contract logic based on on-chain commit hashes and timestamps.
