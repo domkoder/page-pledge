@@ -7,7 +7,7 @@ use anchor_lang::system_program::{transfer, Transfer};
 #[cfg(test)]
 mod tests;
 
-declare_id!("F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB");
+declare_id!("Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t");
 
 pub const MAX_MILESTONES: usize = 10;
 pub const MIN_MILESTONES: u8 = 2;
@@ -26,48 +26,6 @@ pub const STATUS_FINALIZED: u8 = 3;
 #[program]
 pub mod vault {
     use super::*;
-
-    pub fn deposit(ctx: Context<VaultAction>, amount: u64) -> Result<()> {
-        require!(ctx.accounts.vault.lamports() == 0, VaultError::VaultAlreadyExists);
-
-        let rent = Rent::get()?.minimum_balance(0);
-        require!(amount > rent, VaultError::InvalidAmount);
-
-        transfer(
-            CpiContext::new(
-                System::id(),
-                Transfer {
-                    from: ctx.accounts.signer.to_account_info(),
-                    to: ctx.accounts.vault.to_account_info(),
-                },
-            ),
-            amount,
-        )?;
-
-        Ok(())
-    }
-
-    pub fn withdraw(ctx: Context<VaultAction>) -> Result<()> {
-        require!(ctx.accounts.vault.lamports() > 0, VaultError::InvalidAmount);
-
-        let bump = ctx.bumps.vault;
-        let signer_key = ctx.accounts.signer.key();
-        let signer_seeds: &[&[&[u8]]] = &[&[b"vault", signer_key.as_ref(), &[bump]]];
-
-        transfer(
-            CpiContext::new_with_signer(
-                System::id(),
-                Transfer {
-                    from: ctx.accounts.vault.to_account_info(),
-                    to: ctx.accounts.signer.to_account_info(),
-                },
-                signer_seeds,
-            ),
-            ctx.accounts.vault.lamports(),
-        )?;
-
-        Ok(())
-    }
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_cohort(
@@ -216,6 +174,55 @@ pub mod vault {
             .ok_or(VaultError::InvalidAmount)?;
 
         Ok(())
+    }
+
+    /// Allows a joined participant to exit an Open cohort, reclaiming 100% of their stake
+    /// and closing their Participant PDA to recover rent.
+    pub fn leave_cohort(ctx: Context<LeaveCohort>) -> Result<()> {
+        let cohort_key = ctx.accounts.cohort.key();
+        let cohort = &mut ctx.accounts.cohort;
+        require!(cohort.status == STATUS_OPEN, VaultError::CohortNotOpen);
+
+        let stake = ctx.accounts.participant.stake;
+        cohort.participant_count = cohort
+            .participant_count
+            .checked_sub(1)
+            .ok_or(VaultError::InvalidAmount)?;
+        cohort.total_deposits = cohort
+            .total_deposits
+            .checked_sub(stake)
+            .ok_or(VaultError::InvalidAmount)?;
+        let vault_bump = cohort.vault_bump;
+
+        transfer_from_vault(
+            &ctx.accounts.vault.to_account_info(),
+            &ctx.accounts.user.to_account_info(),
+            &cohort_key,
+            vault_bump,
+            stake,
+        )
+    }
+
+    /// Allows the creator to cancel an Open cohort with zero remaining participants,
+    /// sweeping the vault rent reserve back and closing the Cohort PDA.
+    pub fn cancel_cohort(ctx: Context<CancelCohort>) -> Result<()> {
+        let cohort_key = ctx.accounts.cohort.key();
+        let cohort = &ctx.accounts.cohort;
+        require!(cohort.status == STATUS_OPEN, VaultError::CohortNotOpen);
+        require!(
+            cohort.participant_count == 0,
+            VaultError::CohortHasParticipants
+        );
+
+        let vault_bump = cohort.vault_bump;
+        let sweep = ctx.accounts.vault.lamports();
+        transfer_from_vault(
+            &ctx.accounts.vault.to_account_info(),
+            &ctx.accounts.creator.to_account_info(),
+            &cohort_key,
+            vault_bump,
+            sweep,
+        )
     }
 
     pub fn start_cohort(ctx: Context<StartCohort>) -> Result<()> {
@@ -866,19 +873,6 @@ pub struct Participant {
 }
 
 #[derive(Accounts)]
-pub struct VaultAction<'info> {
-    #[account(mut)]
-    pub signer: Signer<'info>,
-    #[account(
-        mut,
-        seeds = [b"vault", signer.key().as_ref()],
-        bump,
-    )]
-    pub vault: SystemAccount<'info>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
 #[instruction(id: String)]
 pub struct CreateCohort<'info> {
     #[account(mut)]
@@ -924,6 +918,55 @@ pub struct JoinCohort<'info> {
         bump,
     )]
     pub participant: Account<'info, Participant>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct LeaveCohort<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [b"cohort", cohort.creator.as_ref(), cohort.id.as_bytes()],
+        bump = cohort.bump,
+    )]
+    pub cohort: Account<'info, Cohort>,
+    #[account(
+        mut,
+        seeds = [b"vault", cohort.key().as_ref()],
+        bump = cohort.vault_bump,
+    )]
+    pub vault: SystemAccount<'info>,
+    #[account(
+        mut,
+        close = user,
+        seeds = [b"participant", cohort.key().as_ref(), participant.user.as_ref()],
+        bump = participant.bump,
+        constraint = participant.cohort == cohort.key() @ VaultError::WrongCohort,
+        constraint = participant.user == user.key() @ VaultError::WrongUser,
+    )]
+    pub participant: Account<'info, Participant>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CancelCohort<'info> {
+    #[account(mut)]
+    pub creator: Signer<'info>,
+    #[account(
+        mut,
+        close = creator,
+        seeds = [b"cohort", cohort.creator.as_ref(), cohort.id.as_bytes()],
+        bump = cohort.bump,
+        constraint = cohort.creator == creator.key() @ VaultError::WrongUser,
+    )]
+    pub cohort: Account<'info, Cohort>,
+    #[account(
+        mut,
+        seeds = [b"vault", cohort.key().as_ref()],
+        bump = cohort.vault_bump,
+    )]
+    pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1061,8 +1104,6 @@ pub struct Claim<'info> {
 
 #[error_code]
 pub enum VaultError {
-    #[msg("Vault already exists")]
-    VaultAlreadyExists,
     #[msg("Invalid amount")]
     InvalidAmount,
     #[msg("WrongUser")]
@@ -1105,6 +1146,8 @@ pub enum VaultError {
     NotAllUsersSettled,
     #[msg("AlreadyFinalized")]
     AlreadyFinalized,
+    #[msg("CohortHasParticipants")]
+    CohortHasParticipants,
 }
 
 pub type ChainErrorCode = VaultError;

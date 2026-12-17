@@ -14,50 +14,50 @@ import {
 } from "@solana/kit";
 import { VAULT_PROGRAM_ADDRESS } from "../programs";
 
-/** VaultAlreadyExists: Vault already exists */
-export const VAULT_ERROR__VAULT_ALREADY_EXISTS = 0x1770; // 6000
 /** InvalidAmount: Invalid amount */
-export const VAULT_ERROR__INVALID_AMOUNT = 0x1771; // 6001
+export const VAULT_ERROR__INVALID_AMOUNT = 0x1770; // 6000
 /** WrongUser: WrongUser */
-export const VAULT_ERROR__WRONG_USER = 0x1772; // 6002
+export const VAULT_ERROR__WRONG_USER = 0x1771; // 6001
 /** WrongCohort: WrongCohort */
-export const VAULT_ERROR__WRONG_COHORT = 0x1773; // 6003
+export const VAULT_ERROR__WRONG_COHORT = 0x1772; // 6002
 /** AttestationExpired: AttestationExpired */
-export const VAULT_ERROR__ATTESTATION_EXPIRED = 0x1774; // 6004
+export const VAULT_ERROR__ATTESTATION_EXPIRED = 0x1773; // 6003
 /** ScoreTooLow: ScoreTooLow */
-export const VAULT_ERROR__SCORE_TOO_LOW = 0x1775; // 6005
+export const VAULT_ERROR__SCORE_TOO_LOW = 0x1774; // 6004
 /** AlreadyCompleted: AlreadyCompleted */
-export const VAULT_ERROR__ALREADY_COMPLETED = 0x1776; // 6006
+export const VAULT_ERROR__ALREADY_COMPLETED = 0x1775; // 6005
 /** SubmissionWindowClosed: SubmissionWindowClosed */
-export const VAULT_ERROR__SUBMISSION_WINDOW_CLOSED = 0x1777; // 6007
+export const VAULT_ERROR__SUBMISSION_WINDOW_CLOSED = 0x1776; // 6006
 /** NotCommitted: NotCommitted */
-export const VAULT_ERROR__NOT_COMMITTED = 0x1778; // 6008
+export const VAULT_ERROR__NOT_COMMITTED = 0x1777; // 6007
 /** SettlementTooEarly: SettlementTooEarly */
-export const VAULT_ERROR__SETTLEMENT_TOO_EARLY = 0x1779; // 6009
+export const VAULT_ERROR__SETTLEMENT_TOO_EARLY = 0x1778; // 6008
 /** AlreadySettled: AlreadySettled */
-export const VAULT_ERROR__ALREADY_SETTLED = 0x177a; // 6010
+export const VAULT_ERROR__ALREADY_SETTLED = 0x1779; // 6009
 /** NotFinalized: NotFinalized */
-export const VAULT_ERROR__NOT_FINALIZED = 0x177b; // 6011
+export const VAULT_ERROR__NOT_FINALIZED = 0x177a; // 6010
 /** AlreadyClaimed: AlreadyClaimed */
-export const VAULT_ERROR__ALREADY_CLAIMED = 0x177c; // 6012
+export const VAULT_ERROR__ALREADY_CLAIMED = 0x177b; // 6011
 /** BadSignature: BadSignature */
-export const VAULT_ERROR__BAD_SIGNATURE = 0x177d; // 6013
+export const VAULT_ERROR__BAD_SIGNATURE = 0x177c; // 6012
 /** CohortNotOpen: CohortNotOpen */
-export const VAULT_ERROR__COHORT_NOT_OPEN = 0x177e; // 6014
+export const VAULT_ERROR__COHORT_NOT_OPEN = 0x177d; // 6013
 /** CohortFull: CohortFull */
-export const VAULT_ERROR__COHORT_FULL = 0x177f; // 6015
+export const VAULT_ERROR__COHORT_FULL = 0x177e; // 6014
 /** MinParticipantsNotMet: MinParticipantsNotMet */
-export const VAULT_ERROR__MIN_PARTICIPANTS_NOT_MET = 0x1780; // 6016
+export const VAULT_ERROR__MIN_PARTICIPANTS_NOT_MET = 0x177f; // 6015
 /** MaxAttemptsExceeded: MaxAttemptsExceeded */
-export const VAULT_ERROR__MAX_ATTEMPTS_EXCEEDED = 0x1781; // 6017
+export const VAULT_ERROR__MAX_ATTEMPTS_EXCEEDED = 0x1780; // 6016
 /** AlreadyJoined: AlreadyJoined */
-export const VAULT_ERROR__ALREADY_JOINED = 0x1782; // 6018
+export const VAULT_ERROR__ALREADY_JOINED = 0x1781; // 6017
 /** InsufficientBalance: InsufficientBalance */
-export const VAULT_ERROR__INSUFFICIENT_BALANCE = 0x1783; // 6019
+export const VAULT_ERROR__INSUFFICIENT_BALANCE = 0x1782; // 6018
 /** NotAllUsersSettled: NotAllUsersSettled */
-export const VAULT_ERROR__NOT_ALL_USERS_SETTLED = 0x1784; // 6020
+export const VAULT_ERROR__NOT_ALL_USERS_SETTLED = 0x1783; // 6019
 /** AlreadyFinalized: AlreadyFinalized */
-export const VAULT_ERROR__ALREADY_FINALIZED = 0x1785; // 6021
+export const VAULT_ERROR__ALREADY_FINALIZED = 0x1784; // 6020
+/** CohortHasParticipants: CohortHasParticipants */
+export const VAULT_ERROR__COHORT_HAS_PARTICIPANTS = 0x1785; // 6021
 
 export type VaultError =
   | typeof VAULT_ERROR__ALREADY_CLAIMED
@@ -68,6 +68,7 @@ export type VaultError =
   | typeof VAULT_ERROR__ATTESTATION_EXPIRED
   | typeof VAULT_ERROR__BAD_SIGNATURE
   | typeof VAULT_ERROR__COHORT_FULL
+  | typeof VAULT_ERROR__COHORT_HAS_PARTICIPANTS
   | typeof VAULT_ERROR__COHORT_NOT_OPEN
   | typeof VAULT_ERROR__INSUFFICIENT_BALANCE
   | typeof VAULT_ERROR__INVALID_AMOUNT
@@ -79,7 +80,6 @@ export type VaultError =
   | typeof VAULT_ERROR__SCORE_TOO_LOW
   | typeof VAULT_ERROR__SETTLEMENT_TOO_EARLY
   | typeof VAULT_ERROR__SUBMISSION_WINDOW_CLOSED
-  | typeof VAULT_ERROR__VAULT_ALREADY_EXISTS
   | typeof VAULT_ERROR__WRONG_COHORT
   | typeof VAULT_ERROR__WRONG_USER;
 
@@ -94,6 +94,7 @@ if (process.env.NODE_ENV !== "production") {
     [VAULT_ERROR__ATTESTATION_EXPIRED]: `AttestationExpired`,
     [VAULT_ERROR__BAD_SIGNATURE]: `BadSignature`,
     [VAULT_ERROR__COHORT_FULL]: `CohortFull`,
+    [VAULT_ERROR__COHORT_HAS_PARTICIPANTS]: `CohortHasParticipants`,
     [VAULT_ERROR__COHORT_NOT_OPEN]: `CohortNotOpen`,
     [VAULT_ERROR__INSUFFICIENT_BALANCE]: `InsufficientBalance`,
     [VAULT_ERROR__INVALID_AMOUNT]: `Invalid amount`,
@@ -105,7 +106,6 @@ if (process.env.NODE_ENV !== "production") {
     [VAULT_ERROR__SCORE_TOO_LOW]: `ScoreTooLow`,
     [VAULT_ERROR__SETTLEMENT_TOO_EARLY]: `SettlementTooEarly`,
     [VAULT_ERROR__SUBMISSION_WINDOW_CLOSED]: `SubmissionWindowClosed`,
-    [VAULT_ERROR__VAULT_ALREADY_EXISTS]: `Vault already exists`,
     [VAULT_ERROR__WRONG_COHORT]: `WrongCohort`,
     [VAULT_ERROR__WRONG_USER]: `WrongUser`,
   };

@@ -24,7 +24,7 @@ export async function findParticipantPda(
   config: { programAddress?: Address | undefined } = {},
 ): Promise<ProgramDerivedAddress> {
   const {
-    programAddress = "F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB" as Address<"F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB">,
+    programAddress = "Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t" as Address<"Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t">,
   } = config;
   return await getProgramDerivedAddress({
     programAddress,

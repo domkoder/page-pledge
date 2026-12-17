@@ -14,18 +14,41 @@ import { createClient } from "@solana/kit-client-rpc";
 import {
   COHORT_DISCRIMINATOR,
   PARTICIPANT_DISCRIMINATOR,
+  VAULT_ERROR__ALREADY_CLAIMED,
+  VAULT_ERROR__ALREADY_COMPLETED,
+  VAULT_ERROR__ALREADY_FINALIZED,
+  VAULT_ERROR__ALREADY_JOINED,
+  VAULT_ERROR__ALREADY_SETTLED,
+  VAULT_ERROR__ATTESTATION_EXPIRED,
+  VAULT_ERROR__BAD_SIGNATURE,
+  VAULT_ERROR__COHORT_FULL,
+  VAULT_ERROR__COHORT_HAS_PARTICIPANTS,
+  VAULT_ERROR__COHORT_NOT_OPEN,
+  VAULT_ERROR__INSUFFICIENT_BALANCE,
+  VAULT_ERROR__MAX_ATTEMPTS_EXCEEDED,
+  VAULT_ERROR__MIN_PARTICIPANTS_NOT_MET,
+  VAULT_ERROR__NOT_ALL_USERS_SETTLED,
+  VAULT_ERROR__NOT_COMMITTED,
+  VAULT_ERROR__NOT_FINALIZED,
+  VAULT_ERROR__SCORE_TOO_LOW,
+  VAULT_ERROR__SETTLEMENT_TOO_EARLY,
+  VAULT_ERROR__SUBMISSION_WINDOW_CLOSED,
+  VAULT_ERROR__WRONG_COHORT,
+  VAULT_ERROR__WRONG_USER,
   VAULT_PROGRAM_ADDRESS,
   decodeCohort,
   decodeParticipant,
   findCohortPda,
   findParticipantPda,
   findVaultPda,
+  getCancelCohortInstruction,
   getClaimInstruction,
   getCommitSubmissionInstruction,
   getCompleteMilestoneInstruction,
   getCreateCohortInstruction,
   getFinalizeInstruction,
   getJoinInstruction,
+  getLeaveCohortInstruction,
   getSettleUserInstruction,
   getStartCohortInstruction,
   type Cohort,
@@ -73,28 +96,29 @@ export const DEVNET_CLUSTER_ID = "devnet";
 const MAX_MILESTONES = 10;
 const DEFAULT_CONTENT_HASH = "0".repeat(64);
 
-/** Anchor error codes -> spec error names (IDL errors 6002..6021; 6000/6001 are not in the UI vocabulary). */
+/** Anchor error codes -> spec error names (keyed by Codama constants; InvalidAmount is not in the UI vocabulary). */
 export const PROGRAM_ERROR_NAMES: Record<number, ChainErrorCode> = {
-  6002: "WrongUser",
-  6003: "WrongCohort",
-  6004: "AttestationExpired",
-  6005: "ScoreTooLow",
-  6006: "AlreadyCompleted",
-  6007: "SubmissionWindowClosed",
-  6008: "NotCommitted",
-  6009: "SettlementTooEarly",
-  6010: "AlreadySettled",
-  6011: "NotFinalized",
-  6012: "AlreadyClaimed",
-  6013: "BadSignature",
-  6014: "CohortNotOpen",
-  6015: "CohortFull",
-  6016: "MinParticipantsNotMet",
-  6017: "MaxAttemptsExceeded",
-  6018: "AlreadyJoined",
-  6019: "InsufficientBalance",
-  6020: "NotAllUsersSettled",
-  6021: "AlreadyFinalized",
+  [VAULT_ERROR__WRONG_USER]: "WrongUser",
+  [VAULT_ERROR__WRONG_COHORT]: "WrongCohort",
+  [VAULT_ERROR__ATTESTATION_EXPIRED]: "AttestationExpired",
+  [VAULT_ERROR__SCORE_TOO_LOW]: "ScoreTooLow",
+  [VAULT_ERROR__ALREADY_COMPLETED]: "AlreadyCompleted",
+  [VAULT_ERROR__SUBMISSION_WINDOW_CLOSED]: "SubmissionWindowClosed",
+  [VAULT_ERROR__NOT_COMMITTED]: "NotCommitted",
+  [VAULT_ERROR__SETTLEMENT_TOO_EARLY]: "SettlementTooEarly",
+  [VAULT_ERROR__ALREADY_SETTLED]: "AlreadySettled",
+  [VAULT_ERROR__NOT_FINALIZED]: "NotFinalized",
+  [VAULT_ERROR__ALREADY_CLAIMED]: "AlreadyClaimed",
+  [VAULT_ERROR__BAD_SIGNATURE]: "BadSignature",
+  [VAULT_ERROR__COHORT_NOT_OPEN]: "CohortNotOpen",
+  [VAULT_ERROR__COHORT_FULL]: "CohortFull",
+  [VAULT_ERROR__MIN_PARTICIPANTS_NOT_MET]: "MinParticipantsNotMet",
+  [VAULT_ERROR__MAX_ATTEMPTS_EXCEEDED]: "MaxAttemptsExceeded",
+  [VAULT_ERROR__ALREADY_JOINED]: "AlreadyJoined",
+  [VAULT_ERROR__INSUFFICIENT_BALANCE]: "InsufficientBalance",
+  [VAULT_ERROR__NOT_ALL_USERS_SETTLED]: "NotAllUsersSettled",
+  [VAULT_ERROR__ALREADY_FINALIZED]: "AlreadyFinalized",
+  [VAULT_ERROR__COHORT_HAS_PARTICIPANTS]: "CohortHasParticipants",
 };
 
 const STATUS_BY_CODE: CohortStatus[] = [
@@ -279,6 +303,8 @@ export class SolanaChain implements ChainClient {
 
   // snake_case aliases matching the Anchor instruction names
   public readonly create_cohort = this.createCohort.bind(this);
+  public readonly leave_cohort = this.leaveCohort.bind(this);
+  public readonly cancel_cohort = this.cancelCohort.bind(this);
   public readonly start_cohort = this.startCohort.bind(this);
   public readonly commit_submission = this.commitSubmission.bind(this);
   public readonly complete_milestone = this.completeMilestone.bind(this);
@@ -826,6 +852,56 @@ export class SolanaChain implements ChainClient {
       ]
     );
     return { tx: entry, data: this.requireCohort(cohortId) };
+  }
+
+  public async leaveCohort(
+    user: string,
+    cohortId: string
+  ): Promise<TxResult<CohortAccount>> {
+    this.signerFor(user);
+    const ref = await this.resolveRef(cohortId);
+    const cohort = this.requireCohort(cohortId);
+    const [participant] = await findParticipantPda({
+      cohort: ref.address,
+      user: toAddress(user),
+    });
+    const entry = await this.exec(
+      "leave_cohort",
+      user,
+      cohortId,
+      `Left "${cohort.title}".`,
+      async (signer) => [
+        getLeaveCohortInstruction(
+          { user: signer, cohort: ref.address, vault: ref.vault, participant },
+          { programAddress: this.programAddress }
+        ),
+      ]
+    );
+    return { tx: entry, data: this.requireCohort(cohortId) };
+  }
+
+  public async cancelCohort(
+    creator: string,
+    cohortId: string
+  ): Promise<TxResult<void>> {
+    this.signerFor(creator);
+    const ref = await this.resolveRef(cohortId);
+    const cohort = this.requireCohort(cohortId);
+    const entry = await this.exec(
+      "cancel_cohort",
+      creator,
+      cohortId,
+      `Canceled "${cohort.title}".`,
+      async (signer) => [
+        getCancelCohortInstruction(
+          { creator: signer, cohort: ref.address, vault: ref.vault },
+          { programAddress: this.programAddress }
+        ),
+      ]
+    );
+    this.descriptions.delete(cohortId);
+    this.materials.delete(cohortId);
+    return { tx: entry, data: undefined };
   }
 
   public async startCohort(

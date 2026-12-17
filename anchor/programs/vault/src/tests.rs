@@ -13,98 +13,6 @@ mod tests {
 
     const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
 
-    fn get_vault_pda(signer: &Pubkey) -> (Pubkey, u8) {
-        Pubkey::find_program_address(&[b"vault", signer.as_ref()], &PROGRAM_ID)
-    }
-
-    fn create_deposit_ix(signer: &Pubkey, vault: &Pubkey, amount: u64) -> Instruction {
-        // Anchor discriminator for "deposit" = hash("global:deposit")[0..8]
-        let discriminator: [u8; 8] = [242, 35, 198, 137, 82, 225, 242, 182];
-        let mut data = discriminator.to_vec();
-        data.extend_from_slice(&amount.to_le_bytes());
-
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(*signer, true),
-                AccountMeta::new(*vault, false),
-                AccountMeta::new_readonly(system_program::ID, false),
-            ],
-            data,
-        }
-    }
-
-    fn create_withdraw_ix(signer: &Pubkey, vault: &Pubkey) -> Instruction {
-        // Anchor discriminator for "withdraw" = hash("global:withdraw")[0..8]
-        let discriminator: [u8; 8] = [183, 18, 70, 156, 148, 109, 161, 34];
-
-        Instruction {
-            program_id: PROGRAM_ID,
-            accounts: vec![
-                AccountMeta::new(*signer, true),
-                AccountMeta::new(*vault, false),
-                AccountMeta::new_readonly(system_program::ID, false),
-            ],
-            data: discriminator.to_vec(),
-        }
-    }
-
-    #[test]
-    fn test_deposit_and_withdraw() {
-        let mut svm = LiteSVM::new();
-
-        // Load the program
-        let program_bytes = include_bytes!("../../../target/deploy/vault.so");
-        svm.add_program(PROGRAM_ID, program_bytes).unwrap();
-
-        // Create a user with some SOL
-        let user = Keypair::new();
-        svm.airdrop(&user.pubkey(), 10 * LAMPORTS_PER_SOL).unwrap();
-
-        // Get vault PDA
-        let (vault_pda, _bump) = get_vault_pda(&user.pubkey());
-
-        // Deposit 1 SOL
-        let deposit_amount = LAMPORTS_PER_SOL;
-        let deposit_ix = create_deposit_ix(&user.pubkey(), &vault_pda, deposit_amount);
-
-        let blockhash = svm.latest_blockhash();
-        let deposit_tx = Transaction::new_signed_with_payer(
-            &[deposit_ix],
-            Some(&user.pubkey()),
-            &[&user],
-            blockhash,
-        );
-
-        let result = svm.send_transaction(deposit_tx);
-        assert!(result.is_ok(), "Deposit should succeed");
-
-        // Check vault balance
-        let vault_account = svm.get_account(&vault_pda).unwrap();
-        assert_eq!(vault_account.lamports, deposit_amount);
-
-        // Withdraw
-        let withdraw_ix = create_withdraw_ix(&user.pubkey(), &vault_pda);
-
-        let blockhash = svm.latest_blockhash();
-        let withdraw_tx = Transaction::new_signed_with_payer(
-            &[withdraw_ix],
-            Some(&user.pubkey()),
-            &[&user],
-            blockhash,
-        );
-
-        let result = svm.send_transaction(withdraw_tx);
-        assert!(result.is_ok(), "Withdraw should succeed");
-
-        // Check vault is empty (account may not exist or have 0 lamports)
-        let vault_account = svm.get_account(&vault_pda);
-        assert!(
-            vault_account.is_none() || vault_account.unwrap().lamports == 0,
-            "Vault should be empty after withdraw"
-        );
-    }
-
     fn ix_discriminator(name: &str) -> [u8; 8] {
         use solana_sdk::hash::hash;
         let preimage = format!("global:{}", name);
@@ -890,69 +798,6 @@ mod tests {
             svm.latest_blockhash(),
         ));
         assert_custom_error(&res_done, crate::VaultError::AlreadyCompleted);
-    }
-
-    #[test]
-    fn test_deposit_fails_if_vault_has_funds() {
-        let mut svm = LiteSVM::new();
-
-        let program_bytes = include_bytes!("../../../target/deploy/vault.so");
-        svm.add_program(PROGRAM_ID, program_bytes).unwrap();
-
-        let user = Keypair::new();
-        svm.airdrop(&user.pubkey(), 10 * LAMPORTS_PER_SOL).unwrap();
-
-        let (vault_pda, _bump) = get_vault_pda(&user.pubkey());
-
-        // First deposit
-        let deposit_ix = create_deposit_ix(&user.pubkey(), &vault_pda, LAMPORTS_PER_SOL);
-        let blockhash = svm.latest_blockhash();
-        let tx = Transaction::new_signed_with_payer(
-            &[deposit_ix],
-            Some(&user.pubkey()),
-            &[&user],
-            blockhash,
-        );
-        svm.send_transaction(tx).unwrap();
-
-        // Second deposit should fail
-        let deposit_ix2 = create_deposit_ix(&user.pubkey(), &vault_pda, LAMPORTS_PER_SOL);
-        let blockhash = svm.latest_blockhash();
-        let tx2 = Transaction::new_signed_with_payer(
-            &[deposit_ix2],
-            Some(&user.pubkey()),
-            &[&user],
-            blockhash,
-        );
-
-        let result = svm.send_transaction(tx2);
-        assert!(result.is_err(), "Second deposit should fail");
-    }
-
-    #[test]
-    fn test_withdraw_fails_if_vault_empty() {
-        let mut svm = LiteSVM::new();
-
-        let program_bytes = include_bytes!("../../../target/deploy/vault.so");
-        svm.add_program(PROGRAM_ID, program_bytes).unwrap();
-
-        let user = Keypair::new();
-        svm.airdrop(&user.pubkey(), 10 * LAMPORTS_PER_SOL).unwrap();
-
-        let (vault_pda, _bump) = get_vault_pda(&user.pubkey());
-
-        // Try to withdraw from empty vault
-        let withdraw_ix = create_withdraw_ix(&user.pubkey(), &vault_pda);
-        let blockhash = svm.latest_blockhash();
-        let tx = Transaction::new_signed_with_payer(
-            &[withdraw_ix],
-            Some(&user.pubkey()),
-            &[&user],
-            blockhash,
-        );
-
-        let result = svm.send_transaction(tx);
-        assert!(result.is_err(), "Withdraw from empty vault should fail");
     }
 
     fn hex_encode_32(bytes: &[u8; 32]) -> String {
@@ -1879,5 +1724,207 @@ mod tests {
         assert_eq!(treasury_gain, c.finalized_fee + c.finalized_dust);
         assert_eq!(total_claimed + c.finalized_fee + c.finalized_dust, 1_985_000_000);
         assert_eq!(lamports(&fx.svm, &fx.vault), c.vault_rent_reserve);
+    }
+
+    fn create_leave_cohort_ix(user: &Pubkey, cohort: &Pubkey, participant_pda: &Pubkey) -> Instruction {
+        let (vault_pda, _) = get_cohort_vault_pda(cohort);
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(*user, true),
+                AccountMeta::new(*cohort, false),
+                AccountMeta::new(vault_pda, false),
+                AccountMeta::new(*participant_pda, false),
+                AccountMeta::new_readonly(system_program::ID, false),
+            ],
+            data: ix_discriminator("leave_cohort").to_vec(),
+        }
+    }
+
+    #[test]
+    fn test_leave_cohort_refunds_stake_closes_pda_and_rejects_invalid_calls() {
+        let mut svm = LiteSVM::new();
+        let program_bytes = include_bytes!("../../../target/deploy/vault.so");
+        svm.add_program(PROGRAM_ID, program_bytes).unwrap();
+
+        let creator = Keypair::new();
+        let treasury = Keypair::new();
+        let alice = Keypair::new();
+        let bob = Keypair::new();
+        for kp in [&creator, &alice, &bob] {
+            svm.airdrop(&kp.pubkey(), 10 * LAMPORTS_PER_SOL).unwrap();
+        }
+
+        let stake = 500_000_000u64; // 0.5 SOL
+        let (create_ix, cohort_pda, vault_pda) = create_cohort_ix(
+            &creator.pubkey(),
+            "leave-test",
+            "Leave Cohort Test",
+            stake,
+            2,
+            5,
+            86_400,
+            3_600,
+            [0x11; 32],
+            [0x22; 32],
+            treasury.pubkey(),
+        );
+        send(&mut svm, &[create_ix], &creator, &[]).unwrap();
+
+        let (join_alice, alice_pda, _) = create_join_ix(&alice.pubkey(), &cohort_pda);
+        send(&mut svm, &[join_alice], &alice, &[]).unwrap();
+        let (join_bob, bob_pda, _) = create_join_ix(&bob.pubkey(), &cohort_pda);
+        send(&mut svm, &[join_bob], &bob, &[]).unwrap();
+
+        // 1. Non-matching signer (Bob passing Alice's Participant PDA) must fail with WrongUser
+        let steal_ix = create_leave_cohort_ix(&bob.pubkey(), &cohort_pda, &alice_pda);
+        let steal_res = send(&mut svm, &[steal_ix], &creator, &[&bob]);
+        assert_custom_error(&steal_res, crate::VaultError::WrongUser);
+
+        // 2. Alice leaves Open cohort: receives 100% stake + Participant PDA rent, PDA closed
+        let alice_before = lamports(&svm, &alice.pubkey());
+        let alice_pda_rent = lamports(&svm, &alice_pda);
+        assert!(alice_pda_rent > 0);
+
+        let leave_alice = create_leave_cohort_ix(&alice.pubkey(), &cohort_pda, &alice_pda);
+        send(&mut svm, &[leave_alice], &creator, &[&alice]).unwrap();
+
+        assert_eq!(
+            lamports(&svm, &alice.pubkey()) - alice_before,
+            stake + alice_pda_rent,
+            "Alice must recover 100% of stake plus Participant PDA rent"
+        );
+        assert!(
+            svm.get_account(&alice_pda).map(|a| a.lamports).unwrap_or(0) == 0,
+            "Participant PDA must be closed"
+        );
+
+        let c = read_cohort(&svm, &cohort_pda);
+        assert_eq!(c.participant_count, 1);
+        assert_eq!(c.total_deposits, stake);
+        assert_eq!(lamports(&svm, &vault_pda), c.vault_rent_reserve + stake);
+
+        // 3. Alice can rejoin cleanly, then start cohort, then leave_cohort must be rejected
+        let (rejoin_alice, _, _) = create_join_ix(&alice.pubkey(), &cohort_pda);
+        send(&mut svm, &[rejoin_alice], &alice, &[]).unwrap();
+        let start_ix = create_start_cohort_ix(&creator.pubkey(), &cohort_pda);
+        send(&mut svm, &[start_ix], &creator, &[]).unwrap();
+
+        let leave_active = create_leave_cohort_ix(&bob.pubkey(), &cohort_pda, &bob_pda);
+        let res_active = send(&mut svm, &[leave_active], &creator, &[&bob]);
+        assert_custom_error(&res_active, crate::VaultError::CohortNotOpen);
+    }
+
+    fn create_cancel_cohort_ix(creator: &Pubkey, cohort: &Pubkey) -> Instruction {
+        let (vault_pda, _) = get_cohort_vault_pda(cohort);
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(*creator, true),
+                AccountMeta::new(*cohort, false),
+                AccountMeta::new(vault_pda, false),
+                AccountMeta::new_readonly(system_program::ID, false),
+            ],
+            data: ix_discriminator("cancel_cohort").to_vec(),
+        }
+    }
+
+    #[test]
+    fn test_cancel_cohort_sweeps_reserve_closes_pda_and_rejects_invalid_calls() {
+        let mut svm = LiteSVM::new();
+        let program_bytes = include_bytes!("../../../target/deploy/vault.so");
+        svm.add_program(PROGRAM_ID, program_bytes).unwrap();
+
+        let creator = Keypair::new();
+        let fee_payer = Keypair::new();
+        let treasury = Keypair::new();
+        let alice = Keypair::new();
+        let bob = Keypair::new();
+        for kp in [&creator, &fee_payer, &alice, &bob] {
+            svm.airdrop(&kp.pubkey(), 10 * LAMPORTS_PER_SOL).unwrap();
+        }
+
+        let stake = 500_000_000u64;
+        let (create_ix, cohort_pda, vault_pda) = create_cohort_ix(
+            &creator.pubkey(),
+            "cancel-test",
+            "Cancel Cohort Test",
+            stake,
+            2,
+            5,
+            86_400,
+            3_600,
+            [0x33; 32],
+            [0x44; 32],
+            treasury.pubkey(),
+        );
+        send(&mut svm, &[create_ix], &creator, &[]).unwrap();
+
+        let (join_alice, alice_pda, _) = create_join_ix(&alice.pubkey(), &cohort_pda);
+        send(&mut svm, &[join_alice], &alice, &[]).unwrap();
+
+        // 1. Non-creator cannot cancel
+        let non_creator_ix = create_cancel_cohort_ix(&alice.pubkey(), &cohort_pda);
+        let res_wrong_user = send(&mut svm, &[non_creator_ix], &fee_payer, &[&alice]);
+        assert_custom_error(&res_wrong_user, crate::VaultError::WrongUser);
+
+        // 2. Creator cannot cancel while participant_count > 0
+        let has_participants_ix = create_cancel_cohort_ix(&creator.pubkey(), &cohort_pda);
+        let res_has_p = send(&mut svm, &[has_participants_ix], &fee_payer, &[&creator]);
+        assert_custom_error(&res_has_p, crate::VaultError::CohortHasParticipants);
+
+        // 3. After Alice leaves, creator can cancel and recover vault_rent_reserve + Cohort PDA rent
+        let leave_alice = create_leave_cohort_ix(&alice.pubkey(), &cohort_pda, &alice_pda);
+        send(&mut svm, &[leave_alice], &fee_payer, &[&alice]).unwrap();
+
+        let creator_before = lamports(&svm, &creator.pubkey());
+        let cohort_rent = lamports(&svm, &cohort_pda);
+        let vault_reserve = read_cohort(&svm, &cohort_pda).vault_rent_reserve;
+        assert!(cohort_rent > 0 && vault_reserve > 0);
+
+        let cancel_ix = create_cancel_cohort_ix(&creator.pubkey(), &cohort_pda);
+        send(&mut svm, &[cancel_ix], &fee_payer, &[&creator]).unwrap();
+
+        assert_eq!(
+            lamports(&svm, &creator.pubkey()) - creator_before,
+            cohort_rent + vault_reserve,
+            "Creator must recover both Cohort PDA rent and vault_rent_reserve"
+        );
+        assert_eq!(
+            lamports(&svm, &cohort_pda),
+            0,
+            "Cohort PDA must be closed"
+        );
+        assert_eq!(
+            lamports(&svm, &vault_pda),
+            0,
+            "Vault PDA must be drained to 0 lamports"
+        );
+
+        // 4. Active cohort cannot be canceled
+        let (create_active_ix, active_cohort_pda, _) = create_cohort_ix(
+            &creator.pubkey(),
+            "cancel-active",
+            "Active Cohort",
+            stake,
+            2,
+            5,
+            86_400,
+            3_600,
+            [0x55; 32],
+            [0x66; 32],
+            treasury.pubkey(),
+        );
+        send(&mut svm, &[create_active_ix], &creator, &[]).unwrap();
+        let (ja, _, _) = create_join_ix(&alice.pubkey(), &active_cohort_pda);
+        let (jb, _, _) = create_join_ix(&bob.pubkey(), &active_cohort_pda);
+        send(&mut svm, &[ja], &alice, &[]).unwrap();
+        send(&mut svm, &[jb], &bob, &[]).unwrap();
+        let start_ix = create_start_cohort_ix(&creator.pubkey(), &active_cohort_pda);
+        send(&mut svm, &[start_ix], &creator, &[]).unwrap();
+
+        let cancel_active_ix = create_cancel_cohort_ix(&creator.pubkey(), &active_cohort_pda);
+        let res_active = send(&mut svm, &[cancel_active_ix], &fee_payer, &[&creator]);
+        assert_custom_error(&res_active, crate::VaultError::CohortNotOpen);
     }
 }

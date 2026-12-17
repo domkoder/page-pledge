@@ -23,7 +23,8 @@ export type ChainErrorCode =
   | "AlreadyJoined"
   | "InsufficientBalance"
   | "NotAllUsersSettled"
-  | "AlreadyFinalized";
+  | "AlreadyFinalized"
+  | "CohortHasParticipants";
 
 export class ChainProgramError extends Error {
   public readonly code: ChainErrorCode;
@@ -129,6 +130,8 @@ export interface SimulatedTransactionLog {
     | "create_cohort"
     | "start_cohort"
     | "join"
+    | "leave_cohort"
+    | "cancel_cohort"
     | "commit_submission"
     | "complete_milestone"
     | "settle_user"

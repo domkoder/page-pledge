@@ -30,7 +30,7 @@ import {
   type WritableAccount,
   type WritableSignerAccount,
 } from "@solana/kit";
-import { findDepositVaultPda } from "../pdas";
+import { findVaultPda } from "../pdas";
 import { VAULT_PROGRAM_ADDRESS } from "../programs";
 import {
   expectAddress,
@@ -38,18 +38,22 @@ import {
   type ResolvedAccount,
 } from "../shared";
 
-export const WITHDRAW_DISCRIMINATOR = new Uint8Array([
-  183, 18, 70, 156, 148, 109, 161, 34,
+export const LEAVE_COHORT_DISCRIMINATOR = new Uint8Array([
+  201, 47, 89, 75, 43, 181, 191, 163,
 ]);
 
-export function getWithdrawDiscriminatorBytes() {
-  return fixEncoderSize(getBytesEncoder(), 8).encode(WITHDRAW_DISCRIMINATOR);
+export function getLeaveCohortDiscriminatorBytes() {
+  return fixEncoderSize(getBytesEncoder(), 8).encode(
+    LEAVE_COHORT_DISCRIMINATOR,
+  );
 }
 
-export type WithdrawInstruction<
+export type LeaveCohortInstruction<
   TProgram extends string = typeof VAULT_PROGRAM_ADDRESS,
-  TAccountSigner extends string | AccountMeta<string> = string,
+  TAccountUser extends string | AccountMeta<string> = string,
+  TAccountCohort extends string | AccountMeta<string> = string,
   TAccountVault extends string | AccountMeta<string> = string,
+  TAccountParticipant extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
@@ -57,13 +61,18 @@ export type WithdrawInstruction<
   InstructionWithData<ReadonlyUint8Array> &
   InstructionWithAccounts<
     [
-      TAccountSigner extends string
-        ? WritableSignerAccount<TAccountSigner> &
-            AccountSignerMeta<TAccountSigner>
-        : TAccountSigner,
+      TAccountUser extends string
+        ? WritableSignerAccount<TAccountUser> & AccountSignerMeta<TAccountUser>
+        : TAccountUser,
+      TAccountCohort extends string
+        ? WritableAccount<TAccountCohort>
+        : TAccountCohort,
       TAccountVault extends string
         ? WritableAccount<TAccountVault>
         : TAccountVault,
+      TAccountParticipant extends string
+        ? WritableAccount<TAccountParticipant>
+        : TAccountParticipant,
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
@@ -71,60 +80,70 @@ export type WithdrawInstruction<
     ]
   >;
 
-export type WithdrawInstructionData = { discriminator: ReadonlyUint8Array };
+export type LeaveCohortInstructionData = { discriminator: ReadonlyUint8Array };
 
-export type WithdrawInstructionDataArgs = {};
+export type LeaveCohortInstructionDataArgs = {};
 
-export function getWithdrawInstructionDataEncoder(): FixedSizeEncoder<WithdrawInstructionDataArgs> {
+export function getLeaveCohortInstructionDataEncoder(): FixedSizeEncoder<LeaveCohortInstructionDataArgs> {
   return transformEncoder(
     getStructEncoder([["discriminator", fixEncoderSize(getBytesEncoder(), 8)]]),
-    (value) => ({ ...value, discriminator: WITHDRAW_DISCRIMINATOR }),
+    (value) => ({ ...value, discriminator: LEAVE_COHORT_DISCRIMINATOR }),
   );
 }
 
-export function getWithdrawInstructionDataDecoder(): FixedSizeDecoder<WithdrawInstructionData> {
+export function getLeaveCohortInstructionDataDecoder(): FixedSizeDecoder<LeaveCohortInstructionData> {
   return getStructDecoder([
     ["discriminator", fixDecoderSize(getBytesDecoder(), 8)],
   ]);
 }
 
-export function getWithdrawInstructionDataCodec(): FixedSizeCodec<
-  WithdrawInstructionDataArgs,
-  WithdrawInstructionData
+export function getLeaveCohortInstructionDataCodec(): FixedSizeCodec<
+  LeaveCohortInstructionDataArgs,
+  LeaveCohortInstructionData
 > {
   return combineCodec(
-    getWithdrawInstructionDataEncoder(),
-    getWithdrawInstructionDataDecoder(),
+    getLeaveCohortInstructionDataEncoder(),
+    getLeaveCohortInstructionDataDecoder(),
   );
 }
 
-export type WithdrawAsyncInput<
-  TAccountSigner extends string = string,
+export type LeaveCohortAsyncInput<
+  TAccountUser extends string = string,
+  TAccountCohort extends string = string,
   TAccountVault extends string = string,
+  TAccountParticipant extends string = string,
   TAccountSystemProgram extends string = string,
 > = {
-  signer: TransactionSigner<TAccountSigner>;
+  user: TransactionSigner<TAccountUser>;
+  cohort: Address<TAccountCohort>;
   vault?: Address<TAccountVault>;
+  participant: Address<TAccountParticipant>;
   systemProgram?: Address<TAccountSystemProgram>;
 };
 
-export async function getWithdrawInstructionAsync<
-  TAccountSigner extends string,
+export async function getLeaveCohortInstructionAsync<
+  TAccountUser extends string,
+  TAccountCohort extends string,
   TAccountVault extends string,
+  TAccountParticipant extends string,
   TAccountSystemProgram extends string,
   TProgramAddress extends Address = typeof VAULT_PROGRAM_ADDRESS,
 >(
-  input: WithdrawAsyncInput<
-    TAccountSigner,
+  input: LeaveCohortAsyncInput<
+    TAccountUser,
+    TAccountCohort,
     TAccountVault,
+    TAccountParticipant,
     TAccountSystemProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
-  WithdrawInstruction<
+  LeaveCohortInstruction<
     TProgramAddress,
-    TAccountSigner,
+    TAccountUser,
+    TAccountCohort,
     TAccountVault,
+    TAccountParticipant,
     TAccountSystemProgram
   >
 > {
@@ -133,8 +152,10 @@ export async function getWithdrawInstructionAsync<
 
   // Original accounts.
   const originalAccounts = {
-    signer: { value: input.signer ?? null, isWritable: true },
+    user: { value: input.user ?? null, isWritable: true },
+    cohort: { value: input.cohort ?? null, isWritable: true },
     vault: { value: input.vault ?? null, isWritable: true },
+    participant: { value: input.participant ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
@@ -144,8 +165,8 @@ export async function getWithdrawInstructionAsync<
 
   // Resolve default values.
   if (!accounts.vault.value) {
-    accounts.vault.value = await findDepositVaultPda({
-      signer: expectAddress(accounts.signer.value),
+    accounts.vault.value = await findVaultPda({
+      cohort: expectAddress(accounts.cohort.value),
     });
   }
   if (!accounts.systemProgram.value) {
@@ -156,42 +177,60 @@ export async function getWithdrawInstructionAsync<
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
-      getAccountMeta(accounts.signer),
+      getAccountMeta(accounts.user),
+      getAccountMeta(accounts.cohort),
       getAccountMeta(accounts.vault),
+      getAccountMeta(accounts.participant),
       getAccountMeta(accounts.systemProgram),
     ],
-    data: getWithdrawInstructionDataEncoder().encode({}),
+    data: getLeaveCohortInstructionDataEncoder().encode({}),
     programAddress,
-  } as WithdrawInstruction<
+  } as LeaveCohortInstruction<
     TProgramAddress,
-    TAccountSigner,
+    TAccountUser,
+    TAccountCohort,
     TAccountVault,
+    TAccountParticipant,
     TAccountSystemProgram
   >);
 }
 
-export type WithdrawInput<
-  TAccountSigner extends string = string,
+export type LeaveCohortInput<
+  TAccountUser extends string = string,
+  TAccountCohort extends string = string,
   TAccountVault extends string = string,
+  TAccountParticipant extends string = string,
   TAccountSystemProgram extends string = string,
 > = {
-  signer: TransactionSigner<TAccountSigner>;
+  user: TransactionSigner<TAccountUser>;
+  cohort: Address<TAccountCohort>;
   vault: Address<TAccountVault>;
+  participant: Address<TAccountParticipant>;
   systemProgram?: Address<TAccountSystemProgram>;
 };
 
-export function getWithdrawInstruction<
-  TAccountSigner extends string,
+export function getLeaveCohortInstruction<
+  TAccountUser extends string,
+  TAccountCohort extends string,
   TAccountVault extends string,
+  TAccountParticipant extends string,
   TAccountSystemProgram extends string,
   TProgramAddress extends Address = typeof VAULT_PROGRAM_ADDRESS,
 >(
-  input: WithdrawInput<TAccountSigner, TAccountVault, TAccountSystemProgram>,
+  input: LeaveCohortInput<
+    TAccountUser,
+    TAccountCohort,
+    TAccountVault,
+    TAccountParticipant,
+    TAccountSystemProgram
+  >,
   config?: { programAddress?: TProgramAddress },
-): WithdrawInstruction<
+): LeaveCohortInstruction<
   TProgramAddress,
-  TAccountSigner,
+  TAccountUser,
+  TAccountCohort,
   TAccountVault,
+  TAccountParticipant,
   TAccountSystemProgram
 > {
   // Program address.
@@ -199,8 +238,10 @@ export function getWithdrawInstruction<
 
   // Original accounts.
   const originalAccounts = {
-    signer: { value: input.signer ?? null, isWritable: true },
+    user: { value: input.user ?? null, isWritable: true },
+    cohort: { value: input.cohort ?? null, isWritable: true },
     vault: { value: input.vault ?? null, isWritable: true },
+    participant: { value: input.participant ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
@@ -217,42 +258,48 @@ export function getWithdrawInstruction<
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
-      getAccountMeta(accounts.signer),
+      getAccountMeta(accounts.user),
+      getAccountMeta(accounts.cohort),
       getAccountMeta(accounts.vault),
+      getAccountMeta(accounts.participant),
       getAccountMeta(accounts.systemProgram),
     ],
-    data: getWithdrawInstructionDataEncoder().encode({}),
+    data: getLeaveCohortInstructionDataEncoder().encode({}),
     programAddress,
-  } as WithdrawInstruction<
+  } as LeaveCohortInstruction<
     TProgramAddress,
-    TAccountSigner,
+    TAccountUser,
+    TAccountCohort,
     TAccountVault,
+    TAccountParticipant,
     TAccountSystemProgram
   >);
 }
 
-export type ParsedWithdrawInstruction<
+export type ParsedLeaveCohortInstruction<
   TProgram extends string = typeof VAULT_PROGRAM_ADDRESS,
   TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[],
 > = {
   programAddress: Address<TProgram>;
   accounts: {
-    signer: TAccountMetas[0];
-    vault: TAccountMetas[1];
-    systemProgram: TAccountMetas[2];
+    user: TAccountMetas[0];
+    cohort: TAccountMetas[1];
+    vault: TAccountMetas[2];
+    participant: TAccountMetas[3];
+    systemProgram: TAccountMetas[4];
   };
-  data: WithdrawInstructionData;
+  data: LeaveCohortInstructionData;
 };
 
-export function parseWithdrawInstruction<
+export function parseLeaveCohortInstruction<
   TProgram extends string,
   TAccountMetas extends readonly AccountMeta[],
 >(
   instruction: Instruction<TProgram> &
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
-): ParsedWithdrawInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+): ParsedLeaveCohortInstruction<TProgram, TAccountMetas> {
+  if (instruction.accounts.length < 5) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -265,10 +312,12 @@ export function parseWithdrawInstruction<
   return {
     programAddress: instruction.programAddress,
     accounts: {
-      signer: getNextAccount(),
+      user: getNextAccount(),
+      cohort: getNextAccount(),
       vault: getNextAccount(),
+      participant: getNextAccount(),
       systemProgram: getNextAccount(),
     },
-    data: getWithdrawInstructionDataDecoder().decode(instruction.data),
+    data: getLeaveCohortInstructionDataDecoder().decode(instruction.data),
   };
 }

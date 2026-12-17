@@ -4,13 +4,11 @@ import {
 } from "@solana/kit";
 import {
   getVaultErrorMessage,
-  VAULT_ERROR__VAULT_ALREADY_EXISTS,
   VAULT_ERROR__INVALID_AMOUNT,
   type VaultError,
 } from "../generated/vault";
 
 const VAULT_ERROR_CODES: Record<number, VaultError> = {
-  [VAULT_ERROR__VAULT_ALREADY_EXISTS]: VAULT_ERROR__VAULT_ALREADY_EXISTS,
   [VAULT_ERROR__INVALID_AMOUNT]: VAULT_ERROR__INVALID_AMOUNT,
 };
 

@@ -17,30 +17,30 @@ import {
   type ReadonlyUint8Array,
 } from "@solana/kit";
 import {
+  parseCancelCohortInstruction,
   parseClaimInstruction,
   parseCommitSubmissionInstruction,
   parseCompleteMilestoneInstruction,
   parseCreateCohortInstruction,
-  parseDepositInstruction,
   parseFinalizeInstruction,
   parseJoinInstruction,
+  parseLeaveCohortInstruction,
   parseSettleUserInstruction,
   parseStartCohortInstruction,
-  parseWithdrawInstruction,
+  type ParsedCancelCohortInstruction,
   type ParsedClaimInstruction,
   type ParsedCommitSubmissionInstruction,
   type ParsedCompleteMilestoneInstruction,
   type ParsedCreateCohortInstruction,
-  type ParsedDepositInstruction,
   type ParsedFinalizeInstruction,
   type ParsedJoinInstruction,
+  type ParsedLeaveCohortInstruction,
   type ParsedSettleUserInstruction,
   type ParsedStartCohortInstruction,
-  type ParsedWithdrawInstruction,
 } from "../instructions";
 
 export const VAULT_PROGRAM_ADDRESS =
-  "F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB" as Address<"F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB">;
+  "Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t" as Address<"Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t">;
 
 export enum VaultAccount {
   Cohort,
@@ -79,22 +79,33 @@ export function identifyVaultAccount(
 }
 
 export enum VaultInstruction {
+  CancelCohort,
   Claim,
   CommitSubmission,
   CompleteMilestone,
   CreateCohort,
-  Deposit,
   Finalize,
   Join,
+  LeaveCohort,
   SettleUser,
   StartCohort,
-  Withdraw,
 }
 
 export function identifyVaultInstruction(
   instruction: { data: ReadonlyUint8Array } | ReadonlyUint8Array,
 ): VaultInstruction {
   const data = "data" in instruction ? instruction.data : instruction;
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([8, 53, 157, 3, 39, 85, 9, 64]),
+      ),
+      0,
+    )
+  ) {
+    return VaultInstruction.CancelCohort;
+  }
   if (
     containsBytes(
       data,
@@ -143,17 +154,6 @@ export function identifyVaultInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
-        new Uint8Array([242, 35, 198, 137, 82, 225, 242, 182]),
-      ),
-      0,
-    )
-  ) {
-    return VaultInstruction.Deposit;
-  }
-  if (
-    containsBytes(
-      data,
-      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([171, 61, 218, 56, 127, 115, 12, 217]),
       ),
       0,
@@ -171,6 +171,17 @@ export function identifyVaultInstruction(
     )
   ) {
     return VaultInstruction.Join;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([201, 47, 89, 75, 43, 181, 191, 163]),
+      ),
+      0,
+    )
+  ) {
+    return VaultInstruction.LeaveCohort;
   }
   if (
     containsBytes(
@@ -194,25 +205,17 @@ export function identifyVaultInstruction(
   ) {
     return VaultInstruction.StartCohort;
   }
-  if (
-    containsBytes(
-      data,
-      fixEncoderSize(getBytesEncoder(), 8).encode(
-        new Uint8Array([183, 18, 70, 156, 148, 109, 161, 34]),
-      ),
-      0,
-    )
-  ) {
-    return VaultInstruction.Withdraw;
-  }
   throw new Error(
     "The provided instruction could not be identified as a vault instruction.",
   );
 }
 
 export type ParsedVaultInstruction<
-  TProgram extends string = "F4jZpgbtTb6RWNWq6v35fUeiAsRJMrDczVPv9U23yXjB",
+  TProgram extends string = "Dtp24PjyLpJ9Gr5TuMREoRkyRunknUjT9UW1HmiAAp3t",
 > =
+  | ({
+      instructionType: VaultInstruction.CancelCohort;
+    } & ParsedCancelCohortInstruction<TProgram>)
   | ({
       instructionType: VaultInstruction.Claim;
     } & ParsedClaimInstruction<TProgram>)
@@ -226,29 +229,33 @@ export type ParsedVaultInstruction<
       instructionType: VaultInstruction.CreateCohort;
     } & ParsedCreateCohortInstruction<TProgram>)
   | ({
-      instructionType: VaultInstruction.Deposit;
-    } & ParsedDepositInstruction<TProgram>)
-  | ({
       instructionType: VaultInstruction.Finalize;
     } & ParsedFinalizeInstruction<TProgram>)
   | ({
       instructionType: VaultInstruction.Join;
     } & ParsedJoinInstruction<TProgram>)
   | ({
+      instructionType: VaultInstruction.LeaveCohort;
+    } & ParsedLeaveCohortInstruction<TProgram>)
+  | ({
       instructionType: VaultInstruction.SettleUser;
     } & ParsedSettleUserInstruction<TProgram>)
   | ({
       instructionType: VaultInstruction.StartCohort;
-    } & ParsedStartCohortInstruction<TProgram>)
-  | ({
-      instructionType: VaultInstruction.Withdraw;
-    } & ParsedWithdrawInstruction<TProgram>);
+    } & ParsedStartCohortInstruction<TProgram>);
 
 export function parseVaultInstruction<TProgram extends string>(
   instruction: Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array>,
 ): ParsedVaultInstruction<TProgram> {
   const instructionType = identifyVaultInstruction(instruction);
   switch (instructionType) {
+    case VaultInstruction.CancelCohort: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: VaultInstruction.CancelCohort,
+        ...parseCancelCohortInstruction(instruction),
+      };
+    }
     case VaultInstruction.Claim: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -277,13 +284,6 @@ export function parseVaultInstruction<TProgram extends string>(
         ...parseCreateCohortInstruction(instruction),
       };
     }
-    case VaultInstruction.Deposit: {
-      assertIsInstructionWithAccounts(instruction);
-      return {
-        instructionType: VaultInstruction.Deposit,
-        ...parseDepositInstruction(instruction),
-      };
-    }
     case VaultInstruction.Finalize: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -298,6 +298,13 @@ export function parseVaultInstruction<TProgram extends string>(
         ...parseJoinInstruction(instruction),
       };
     }
+    case VaultInstruction.LeaveCohort: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: VaultInstruction.LeaveCohort,
+        ...parseLeaveCohortInstruction(instruction),
+      };
+    }
     case VaultInstruction.SettleUser: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -310,13 +317,6 @@ export function parseVaultInstruction<TProgram extends string>(
       return {
         instructionType: VaultInstruction.StartCohort,
         ...parseStartCohortInstruction(instruction),
-      };
-    }
-    case VaultInstruction.Withdraw: {
-      assertIsInstructionWithAccounts(instruction);
-      return {
-        instructionType: VaultInstruction.Withdraw,
-        ...parseWithdrawInstruction(instruction),
       };
     }
     default:

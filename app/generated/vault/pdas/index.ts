@@ -7,7 +7,6 @@
  */
 
 export * from "./cohort";
-export * from "./depositVault";
 export * from "./participant";
 export * from "./startCohortParticipant";
 export * from "./vault";

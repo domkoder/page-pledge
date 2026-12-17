@@ -14,8 +14,6 @@ import {
   getBytesEncoder,
   getStructDecoder,
   getStructEncoder,
-  getU64Decoder,
-  getU64Encoder,
   transformEncoder,
   type AccountMeta,
   type AccountSignerMeta,
@@ -32,7 +30,7 @@ import {
   type WritableAccount,
   type WritableSignerAccount,
 } from "@solana/kit";
-import { findDepositVaultPda } from "../pdas";
+import { findVaultPda } from "../pdas";
 import { VAULT_PROGRAM_ADDRESS } from "../programs";
 import {
   expectAddress,
@@ -40,17 +38,20 @@ import {
   type ResolvedAccount,
 } from "../shared";
 
-export const DEPOSIT_DISCRIMINATOR = new Uint8Array([
-  242, 35, 198, 137, 82, 225, 242, 182,
+export const CANCEL_COHORT_DISCRIMINATOR = new Uint8Array([
+  8, 53, 157, 3, 39, 85, 9, 64,
 ]);
 
-export function getDepositDiscriminatorBytes() {
-  return fixEncoderSize(getBytesEncoder(), 8).encode(DEPOSIT_DISCRIMINATOR);
+export function getCancelCohortDiscriminatorBytes() {
+  return fixEncoderSize(getBytesEncoder(), 8).encode(
+    CANCEL_COHORT_DISCRIMINATOR,
+  );
 }
 
-export type DepositInstruction<
+export type CancelCohortInstruction<
   TProgram extends string = typeof VAULT_PROGRAM_ADDRESS,
-  TAccountSigner extends string | AccountMeta<string> = string,
+  TAccountCreator extends string | AccountMeta<string> = string,
+  TAccountCohort extends string | AccountMeta<string> = string,
   TAccountVault extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
@@ -59,10 +60,13 @@ export type DepositInstruction<
   InstructionWithData<ReadonlyUint8Array> &
   InstructionWithAccounts<
     [
-      TAccountSigner extends string
-        ? WritableSignerAccount<TAccountSigner> &
-            AccountSignerMeta<TAccountSigner>
-        : TAccountSigner,
+      TAccountCreator extends string
+        ? WritableSignerAccount<TAccountCreator> &
+            AccountSignerMeta<TAccountCreator>
+        : TAccountCreator,
+      TAccountCohort extends string
+        ? WritableAccount<TAccountCohort>
+        : TAccountCohort,
       TAccountVault extends string
         ? WritableAccount<TAccountVault>
         : TAccountVault,
@@ -73,67 +77,64 @@ export type DepositInstruction<
     ]
   >;
 
-export type DepositInstructionData = {
-  discriminator: ReadonlyUint8Array;
-  amount: bigint;
-};
+export type CancelCohortInstructionData = { discriminator: ReadonlyUint8Array };
 
-export type DepositInstructionDataArgs = { amount: number | bigint };
+export type CancelCohortInstructionDataArgs = {};
 
-export function getDepositInstructionDataEncoder(): FixedSizeEncoder<DepositInstructionDataArgs> {
+export function getCancelCohortInstructionDataEncoder(): FixedSizeEncoder<CancelCohortInstructionDataArgs> {
   return transformEncoder(
-    getStructEncoder([
-      ["discriminator", fixEncoderSize(getBytesEncoder(), 8)],
-      ["amount", getU64Encoder()],
-    ]),
-    (value) => ({ ...value, discriminator: DEPOSIT_DISCRIMINATOR }),
+    getStructEncoder([["discriminator", fixEncoderSize(getBytesEncoder(), 8)]]),
+    (value) => ({ ...value, discriminator: CANCEL_COHORT_DISCRIMINATOR }),
   );
 }
 
-export function getDepositInstructionDataDecoder(): FixedSizeDecoder<DepositInstructionData> {
+export function getCancelCohortInstructionDataDecoder(): FixedSizeDecoder<CancelCohortInstructionData> {
   return getStructDecoder([
     ["discriminator", fixDecoderSize(getBytesDecoder(), 8)],
-    ["amount", getU64Decoder()],
   ]);
 }
 
-export function getDepositInstructionDataCodec(): FixedSizeCodec<
-  DepositInstructionDataArgs,
-  DepositInstructionData
+export function getCancelCohortInstructionDataCodec(): FixedSizeCodec<
+  CancelCohortInstructionDataArgs,
+  CancelCohortInstructionData
 > {
   return combineCodec(
-    getDepositInstructionDataEncoder(),
-    getDepositInstructionDataDecoder(),
+    getCancelCohortInstructionDataEncoder(),
+    getCancelCohortInstructionDataDecoder(),
   );
 }
 
-export type DepositAsyncInput<
-  TAccountSigner extends string = string,
+export type CancelCohortAsyncInput<
+  TAccountCreator extends string = string,
+  TAccountCohort extends string = string,
   TAccountVault extends string = string,
   TAccountSystemProgram extends string = string,
 > = {
-  signer: TransactionSigner<TAccountSigner>;
+  creator: TransactionSigner<TAccountCreator>;
+  cohort: Address<TAccountCohort>;
   vault?: Address<TAccountVault>;
   systemProgram?: Address<TAccountSystemProgram>;
-  amount: DepositInstructionDataArgs["amount"];
 };
 
-export async function getDepositInstructionAsync<
-  TAccountSigner extends string,
+export async function getCancelCohortInstructionAsync<
+  TAccountCreator extends string,
+  TAccountCohort extends string,
   TAccountVault extends string,
   TAccountSystemProgram extends string,
   TProgramAddress extends Address = typeof VAULT_PROGRAM_ADDRESS,
 >(
-  input: DepositAsyncInput<
-    TAccountSigner,
+  input: CancelCohortAsyncInput<
+    TAccountCreator,
+    TAccountCohort,
     TAccountVault,
     TAccountSystemProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
-  DepositInstruction<
+  CancelCohortInstruction<
     TProgramAddress,
-    TAccountSigner,
+    TAccountCreator,
+    TAccountCohort,
     TAccountVault,
     TAccountSystemProgram
   >
@@ -143,7 +144,8 @@ export async function getDepositInstructionAsync<
 
   // Original accounts.
   const originalAccounts = {
-    signer: { value: input.signer ?? null, isWritable: true },
+    creator: { value: input.creator ?? null, isWritable: true },
+    cohort: { value: input.cohort ?? null, isWritable: true },
     vault: { value: input.vault ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
   };
@@ -152,13 +154,10 @@ export async function getDepositInstructionAsync<
     ResolvedAccount
   >;
 
-  // Original args.
-  const args = { ...input };
-
   // Resolve default values.
   if (!accounts.vault.value) {
-    accounts.vault.value = await findDepositVaultPda({
-      signer: expectAddress(accounts.signer.value),
+    accounts.vault.value = await findVaultPda({
+      cohort: expectAddress(accounts.cohort.value),
     });
   }
   if (!accounts.systemProgram.value) {
@@ -169,44 +168,52 @@ export async function getDepositInstructionAsync<
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
-      getAccountMeta(accounts.signer),
+      getAccountMeta(accounts.creator),
+      getAccountMeta(accounts.cohort),
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.systemProgram),
     ],
-    data: getDepositInstructionDataEncoder().encode(
-      args as DepositInstructionDataArgs,
-    ),
+    data: getCancelCohortInstructionDataEncoder().encode({}),
     programAddress,
-  } as DepositInstruction<
+  } as CancelCohortInstruction<
     TProgramAddress,
-    TAccountSigner,
+    TAccountCreator,
+    TAccountCohort,
     TAccountVault,
     TAccountSystemProgram
   >);
 }
 
-export type DepositInput<
-  TAccountSigner extends string = string,
+export type CancelCohortInput<
+  TAccountCreator extends string = string,
+  TAccountCohort extends string = string,
   TAccountVault extends string = string,
   TAccountSystemProgram extends string = string,
 > = {
-  signer: TransactionSigner<TAccountSigner>;
+  creator: TransactionSigner<TAccountCreator>;
+  cohort: Address<TAccountCohort>;
   vault: Address<TAccountVault>;
   systemProgram?: Address<TAccountSystemProgram>;
-  amount: DepositInstructionDataArgs["amount"];
 };
 
-export function getDepositInstruction<
-  TAccountSigner extends string,
+export function getCancelCohortInstruction<
+  TAccountCreator extends string,
+  TAccountCohort extends string,
   TAccountVault extends string,
   TAccountSystemProgram extends string,
   TProgramAddress extends Address = typeof VAULT_PROGRAM_ADDRESS,
 >(
-  input: DepositInput<TAccountSigner, TAccountVault, TAccountSystemProgram>,
+  input: CancelCohortInput<
+    TAccountCreator,
+    TAccountCohort,
+    TAccountVault,
+    TAccountSystemProgram
+  >,
   config?: { programAddress?: TProgramAddress },
-): DepositInstruction<
+): CancelCohortInstruction<
   TProgramAddress,
-  TAccountSigner,
+  TAccountCreator,
+  TAccountCohort,
   TAccountVault,
   TAccountSystemProgram
 > {
@@ -215,7 +222,8 @@ export function getDepositInstruction<
 
   // Original accounts.
   const originalAccounts = {
-    signer: { value: input.signer ?? null, isWritable: true },
+    creator: { value: input.creator ?? null, isWritable: true },
+    cohort: { value: input.cohort ?? null, isWritable: true },
     vault: { value: input.vault ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
   };
@@ -223,9 +231,6 @@ export function getDepositInstruction<
     keyof typeof originalAccounts,
     ResolvedAccount
   >;
-
-  // Original args.
-  const args = { ...input };
 
   // Resolve default values.
   if (!accounts.systemProgram.value) {
@@ -236,44 +241,45 @@ export function getDepositInstruction<
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
-      getAccountMeta(accounts.signer),
+      getAccountMeta(accounts.creator),
+      getAccountMeta(accounts.cohort),
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.systemProgram),
     ],
-    data: getDepositInstructionDataEncoder().encode(
-      args as DepositInstructionDataArgs,
-    ),
+    data: getCancelCohortInstructionDataEncoder().encode({}),
     programAddress,
-  } as DepositInstruction<
+  } as CancelCohortInstruction<
     TProgramAddress,
-    TAccountSigner,
+    TAccountCreator,
+    TAccountCohort,
     TAccountVault,
     TAccountSystemProgram
   >);
 }
 
-export type ParsedDepositInstruction<
+export type ParsedCancelCohortInstruction<
   TProgram extends string = typeof VAULT_PROGRAM_ADDRESS,
   TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[],
 > = {
   programAddress: Address<TProgram>;
   accounts: {
-    signer: TAccountMetas[0];
-    vault: TAccountMetas[1];
-    systemProgram: TAccountMetas[2];
+    creator: TAccountMetas[0];
+    cohort: TAccountMetas[1];
+    vault: TAccountMetas[2];
+    systemProgram: TAccountMetas[3];
   };
-  data: DepositInstructionData;
+  data: CancelCohortInstructionData;
 };
 
-export function parseDepositInstruction<
+export function parseCancelCohortInstruction<
   TProgram extends string,
   TAccountMetas extends readonly AccountMeta[],
 >(
   instruction: Instruction<TProgram> &
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
-): ParsedDepositInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+): ParsedCancelCohortInstruction<TProgram, TAccountMetas> {
+  if (instruction.accounts.length < 4) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -286,10 +292,11 @@ export function parseDepositInstruction<
   return {
     programAddress: instruction.programAddress,
     accounts: {
-      signer: getNextAccount(),
+      creator: getNextAccount(),
+      cohort: getNextAccount(),
       vault: getNextAccount(),
       systemProgram: getNextAccount(),
     },
-    data: getDepositInstructionDataDecoder().decode(instruction.data),
+    data: getCancelCohortInstructionDataDecoder().decode(instruction.data),
   };
 }

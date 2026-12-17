@@ -12,6 +12,7 @@ import * as vault from "@/app/generated/vault";
 import {
   ED25519_PROGRAM_ADDRESS,
   PROGRAM_ERROR_NAMES,
+  SYSTEM_PROGRAM_ADDRESS,
   SolanaChain,
   buildEd25519InstructionData,
   extractCustomErrorCode,
@@ -57,6 +58,7 @@ async function setup(now = NOW + 10) {
   ]);
 
   const world = {
+    cohortClosed: false,
     cohort: {
       id: ID,
       title: "Rust 101",
@@ -136,14 +138,16 @@ async function setup(now = NOW + 10) {
           (b, i) => b === vault.COHORT_DISCRIMINATOR[i]
         );
         const rows = isCohort
-          ? [
-              {
-                pubkey: cohortPda,
-                data: new Uint8Array(
-                  vault.getCohortEncoder().encode(world.cohort)
-                ),
-              },
-            ]
+          ? world.cohortClosed
+            ? []
+            : [
+                {
+                  pubkey: cohortPda,
+                  data: new Uint8Array(
+                    vault.getCohortEncoder().encode(world.cohort)
+                  ),
+                },
+              ]
           : [...world.participants.entries()].map(([user, p]) => ({
               pubkey: participantPdas.get(user)!,
               data: new Uint8Array(vault.getParticipantEncoder().encode(p)),
@@ -163,13 +167,14 @@ async function setup(now = NOW + 10) {
   };
 
   const sent: { signer: TransactionSigner; instructions: Instruction[] }[] = [];
-  const hooks: { failWith?: unknown } = {};
+  const hooks: { failWith?: unknown; onSend?: () => void } = {};
   const chain = new SolanaChain({
     rpc,
     now: () => now,
     send: async (signer, instructions) => {
       if (hooks.failWith) throw hooks.failWith;
       sent.push({ signer, instructions });
+      hooks.onSend?.();
       return `sig-${sent.length}`;
     },
   });
@@ -195,8 +200,8 @@ async function setup(now = NOW + 10) {
 const addrs = (ix: Instruction) => (ix.accounts ?? []).map((a) => a.address);
 
 describe("program error mapping", () => {
-  it("knows every Anchor error 6002..6021 by the name the UI and generated client use", () => {
-    expect(Object.keys(PROGRAM_ERROR_NAMES)).toHaveLength(20);
+  it("knows every Anchor error 6001..6021 by the name the UI and generated client use", () => {
+    expect(Object.keys(PROGRAM_ERROR_NAMES)).toHaveLength(21);
     for (const [code, name] of Object.entries(PROGRAM_ERROR_NAMES)) {
       expect(vault.getVaultErrorMessage(Number(code) as vault.VaultError)).toBe(
         name
@@ -227,12 +232,12 @@ describe("program error mapping", () => {
   });
 
   it("turns program errors into ChainProgramError and leaves everything else alone", () => {
-    const mapped = mapProgramError({ context: { code: 6007 } }, "sig");
+    const mapped = mapProgramError({ context: { code: 6006 } }, "sig");
     expect(mapped).toBeInstanceOf(ChainProgramError);
     expect((mapped as ChainProgramError).code).toBe("SubmissionWindowClosed");
     const other = new Error("network down");
     expect(mapProgramError(other)).toBe(other);
-    const invalidAmount = { context: { code: 6001 } };
+    const invalidAmount = { context: { code: 6000 } };
     expect(mapProgramError(invalidAmount)).toBe(invalidAmount); // not in the UI vocabulary
   });
 });
@@ -524,7 +529,7 @@ describe("transactions", () => {
       t.cohortPda,
       t.vaultPda,
       t.participantPdas.get(t.alice.address)!,
-      "11111111111111111111111111111111",
+      SYSTEM_PROGRAM_ADDRESS,
     ]);
     expect(new Uint8Array(ix.data!)).toEqual(
       new Uint8Array(vault.getJoinInstructionDataEncoder().encode({}))
@@ -535,6 +540,96 @@ describe("transactions", () => {
       code: "InsufficientBalance",
     });
     expect(t.sent).toHaveLength(1);
+  });
+
+  it("leave_cohort: passes user, cohort, vault, participant PDA, and system program; refreshes cohort", async () => {
+    const t = await setup();
+    t.world.cohort.status = 0; // Open
+    await t.chain.refresh();
+
+    const res = await t.chain.leaveCohort(t.alice.address, ID);
+    expect(res.tx).toMatchObject({
+      instruction: "leave_cohort",
+      status: "SUCCESS",
+      signature: "sig-1",
+    });
+    expect(res.data.id).toBe(ID);
+
+    const ix = t.sent[0]!.instructions[0]!;
+    expect(ix.programAddress).toBe(vault.VAULT_PROGRAM_ADDRESS);
+    expect(addrs(ix)).toEqual([
+      t.alice.address,
+      t.cohortPda,
+      t.vaultPda,
+      t.participantPdas.get(t.alice.address)!,
+      SYSTEM_PROGRAM_ADDRESS,
+    ]);
+    expect(new Uint8Array(ix.data!)).toEqual(
+      new Uint8Array(vault.getLeaveCohortInstructionDataEncoder().encode({}))
+    );
+
+    const stranger = await generateKeyPairSigner();
+    await expect(t.chain.leaveCohort(stranger.address, ID)).rejects.toThrow(
+      /No wallet signer registered/
+    );
+    await expect(
+      t.chain.leaveCohort(t.alice.address, "missing-cohort")
+    ).rejects.toMatchObject({ code: "WrongCohort" });
+  });
+
+  it("cancel_cohort: passes creator, cohort, vault, and system program; removes closed cohort from cache", async () => {
+    const t = await setup();
+    t.world.cohort.status = 0; // Open
+    t.world.cohort.participantCount = 0;
+    t.world.participants.clear();
+    await t.chain.refresh();
+
+    // First verify program error mapping for CohortHasParticipants (6021)
+    t.hooks.failWith = { context: { code: 6021 } };
+    await expect(
+      t.chain.cancelCohort(t.creator.address, ID)
+    ).rejects.toMatchObject({
+      name: "ChainProgramError",
+      code: "CohortHasParticipants",
+    });
+    expect(t.chain.getTransactions(ID)[0]).toMatchObject({
+      instruction: "cancel_cohort",
+      status: "ERROR",
+      errorCode: "CohortHasParticipants",
+    });
+
+    // Now succeed and close the cohort account on-chain
+    t.hooks.failWith = undefined;
+    t.hooks.onSend = () => {
+      t.world.cohortClosed = true;
+    };
+    const res = await t.chain.cancelCohort(t.creator.address, ID);
+    expect(res.tx).toMatchObject({
+      instruction: "cancel_cohort",
+      status: "SUCCESS",
+      signature: "sig-1",
+    });
+    expect(t.chain.getCohort(ID)).toBeUndefined();
+
+    const ix = t.sent[0]!.instructions[0]!;
+    expect(ix.programAddress).toBe(vault.VAULT_PROGRAM_ADDRESS);
+    expect(addrs(ix)).toEqual([
+      t.creator.address,
+      t.cohortPda,
+      t.vaultPda,
+      SYSTEM_PROGRAM_ADDRESS,
+    ]);
+    expect(new Uint8Array(ix.data!)).toEqual(
+      new Uint8Array(vault.getCancelCohortInstructionDataEncoder().encode({}))
+    );
+
+    const stranger = await generateKeyPairSigner();
+    await expect(t.chain.cancelCohort(stranger.address, ID)).rejects.toThrow(
+      /No wallet signer registered/
+    );
+    await expect(
+      t.chain.cancelCohort(t.creator.address, "missing-cohort")
+    ).rejects.toMatchObject({ code: "WrongCohort" });
   });
 
   it("start_cohort: a creator who never joined can still start (participant PDA is passed unchecked)", async () => {
@@ -658,7 +753,7 @@ describe("transactions", () => {
   it("turns program failures into typed errors and records them in the log", async () => {
     const t = await setup();
     t.hooks.failWith = new Error("simulation failed", {
-      cause: { context: { code: 6013 } },
+      cause: { context: { code: 6012 } },
     });
     const att = signAttestation({
       programId: vault.VAULT_PROGRAM_ADDRESS,
